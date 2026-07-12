@@ -1,0 +1,36 @@
+# --- Gamepad Framework: example server config ---
+# Copy what you need into your own server.cfg.
+
+endpoint_add_tcp "0.0.0.0:30120"
+endpoint_add_udp "0.0.0.0:30120"
+
+sv_hostname "Gamepad Server [controller friendly]"
+sets sv_projectName "Gamepad Server"
+sets sv_projectDesc "A gamepad-focused FiveM server"
+sets tags "gamepad, controller"
+
+sv_maxclients 48
+
+# OneSync (required)
+set onesync on
+
+# LAN mode: allows connecting via localhost without a CitizenFX ticket.
+# Remove this line when opening the server to the internet.
+sv_lan 1
+
+# No script hook (single-player mod menus)
+sv_scriptHookAllowed 0
+
+# Locale
+sets locale "en-US"
+
+# License key — get yours at https://portal.cfx.re (NEVER commit a real key)
+sv_licenseKey "YOUR_LICENSE_KEY_HERE"
+
+# --- Gamepad framework resources (keep this order) ---
+ensure gamepad-core
+ensure gp-radial
+ensure gp-appearance
+ensure gp-economy
+ensure gp-holster
+ensure gp-admin
