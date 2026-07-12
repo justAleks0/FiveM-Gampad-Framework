@@ -33,4 +33,7 @@ ensure gp-radial
 ensure gp-appearance
 ensure gp-economy
 ensure gp-holster
+ensure gp-ragdoll
+ensure gp-blood
+ensure gp-phone
 ensure gp-admin

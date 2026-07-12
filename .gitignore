@@ -1,0 +1,38 @@
+# ─── FiveM server runtime (NOT part of the framework) ───────────────
+# FXServer binaries / artifacts
+/artifacts/
+/server/
+FXServer.exe
+run.cmd
+
+# Server cache & runtime state
+/cache/
+/logs/
+*.log
+
+# The real server config (contains your sv_licenseKey — never commit it).
+# Only server.cfg.example is tracked.
+/server.cfg
+
+# txAdmin data, if ever used
+/txData/
+
+# ─── Player data written by the resources at runtime ────────────────
+appearances.json
+balances.json
+lastlocations.json
+point_overrides.json
+phones.json
+# catch any other runtime data files dropped inside a resource
+resources/**/data/
+resources/**/*.data.json
+
+# ─── Release packaging ──────────────────────────────────────────────
+/dist/
+
+# ─── Editor / OS noise ──────────────────────────────────────────────
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

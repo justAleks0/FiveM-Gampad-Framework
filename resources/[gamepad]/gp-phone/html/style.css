@@ -1,0 +1,197 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    overflow: hidden;
+    font-family: "Segoe UI", Arial, sans-serif;
+    user-select: none;
+    color: #f2f4f8;
+}
+
+#phone {
+    position: absolute;
+    right: 3.2vh;
+    bottom: 3vh;
+    transition: opacity 0.15s ease, transform 0.18s ease;
+}
+
+#phone.hidden {
+    opacity: 0;
+    transform: translateY(24px) scale(0.96);
+    pointer-events: none;
+}
+
+/* The device shell */
+#device {
+    position: relative;
+    width: 25vh;
+    height: 51vh;
+    background: #050608;
+    border: 0.55vh solid #101318;
+    border-radius: 4.2vh;
+    box-shadow: 0 1.4vh 4vh rgba(0, 0, 0, 0.65), inset 0 0 0 0.15vh rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+#notch {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 8vh;
+    height: 1.7vh;
+    background: #101318;
+    border-bottom-left-radius: 1vh;
+    border-bottom-right-radius: 1vh;
+    z-index: 5;
+}
+
+#statusbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.7vh 2vh 0.4vh;
+    font-size: 1.3vh;
+    font-weight: 700;
+    letter-spacing: 0.03vh;
+    background: rgba(0, 0, 0, 0.25);
+    z-index: 2;
+}
+
+#statusbar #clock { font-variant-numeric: tabular-nums; }
+#battery { opacity: 0.85; }
+
+/* The live screen area; background is set by the wallpaper */
+#screen {
+    flex: 1;
+    position: relative;
+    padding: 1.4vh 1.6vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 1vh;
+}
+
+#hint {
+    padding: 0.7vh 1.6vh 0.4vh;
+    font-size: 1.15vh;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.65);
+    background: rgba(0, 0, 0, 0.28);
+    letter-spacing: 0.04vh;
+}
+
+#homebar {
+    height: 1.4vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.28);
+}
+#homebar::after {
+    content: "";
+    width: 8vh;
+    height: 0.45vh;
+    border-radius: 0.3vh;
+    background: rgba(255, 255, 255, 0.55);
+}
+
+/* ---- Home screen: app grid ---- */
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.6vh 0.8vh;
+    align-content: start;
+    padding-top: 1vh;
+}
+.app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5vh;
+}
+.app .glyph {
+    width: 5.4vh;
+    height: 5.4vh;
+    border-radius: 1.5vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 3vh;
+    background: rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 0 0 0.12vh rgba(255, 255, 255, 0.12);
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.app .name { font-size: 1.25vh; font-weight: 600; text-shadow: 0 0.1vh 0.3vh rgba(0,0,0,0.6); }
+.app.sel .glyph {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 0.3vh #8ed0ff, 0 0.5vh 1.4vh rgba(88, 176, 240, 0.6);
+}
+
+/* ---- List screens ---- */
+.title {
+    font-size: 2.1vh;
+    font-weight: 800;
+    padding: 0.4vh 0.2vh 0.8vh;
+    text-shadow: 0 0.1vh 0.4vh rgba(0,0,0,0.7);
+}
+.list { display: flex; flex-direction: column; gap: 0.7vh; overflow: hidden; }
+.row {
+    padding: 1vh 1.2vh;
+    border-radius: 1.2vh;
+    background: rgba(0, 0, 0, 0.3);
+    box-shadow: inset 0 0 0 0.1vh rgba(255, 255, 255, 0.08);
+}
+.row .rlabel { font-size: 1.55vh; font-weight: 700; }
+.row .rsub { font-size: 1.25vh; opacity: 0.7; margin-top: 0.2vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.unread .rlabel::after { content: " ●"; color: #58b0f0; }
+.row.sel {
+    background: #58b0f0;
+    color: #07131f;
+    box-shadow: 0 0.5vh 1.4vh rgba(88, 176, 240, 0.5);
+}
+.row.sel .rsub { opacity: 0.85; }
+
+/* ---- Me screen ---- */
+.me { display: flex; flex-direction: column; align-items: center; gap: 1.2vh; padding-top: 2vh; text-align: center; overflow: hidden; }
+.me .avatar {
+    width: 9vh; height: 9vh; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 4.5vh;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 0.15vh rgba(255,255,255,0.15), 0 0.6vh 1.6vh rgba(0,0,0,0.4);
+}
+.me .portrait { width: 100%; height: 100%; object-fit: cover; display: block; }
+.me .mename { font-size: 2vh; font-weight: 800; }
+.me .cards { width: 100%; display: flex; flex-direction: column; gap: 0.8vh; }
+.me .card {
+    width: 100%; padding: 1.2vh; border-radius: 1.2vh;
+    background: rgba(0,0,0,0.32);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 1.5vh;
+}
+.me .card .k { opacity: 0.7; }
+.me .card .v { font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Expanded "more info": shrink everything so all rows fit without scrolling */
+.me.compact { gap: 0.7vh; padding-top: 1vh; }
+.me.compact .avatar { width: 6.5vh; height: 6.5vh; font-size: 3.2vh; }
+.me.compact .mename { font-size: 1.7vh; }
+.me.compact .cards { gap: 0.5vh; }
+.me.compact .card { padding: 0.7vh 1.1vh; font-size: 1.35vh; border-radius: 1vh; }
+
+/* ---- Thread (conversation) ---- */
+.thread { display: flex; flex-direction: column; gap: 0.6vh; overflow: hidden; justify-content: flex-end; height: 100%; }
+.bubble {
+    max-width: 82%;
+    padding: 0.8vh 1.1vh;
+    border-radius: 1.6vh;
+    font-size: 1.45vh;
+    line-height: 1.35;
+    word-wrap: break-word;
+}
+.bubble.in  { align-self: flex-start; background: rgba(255,255,255,0.18); border-bottom-left-radius: 0.4vh; }
+.bubble.out { align-self: flex-end;   background: #2f7fd0;               border-bottom-right-radius: 0.4vh; }
+.empty { opacity: 0.55; text-align: center; font-size: 1.4vh; margin: auto; }

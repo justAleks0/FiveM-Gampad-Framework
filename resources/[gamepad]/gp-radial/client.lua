@@ -2,15 +2,34 @@
 -- Other resources register providers that return the items to show when the
 -- menu opens, so entries are always context-aware.
 
-local HOLD_CONTROL = 173      -- INPUT_CELLPHONE_DOWN: D-pad Down / Arrow Down
-local CYCLE_LEFT   = 174      -- D-pad Left / Arrow Left (fallback selection)
-local CYCLE_RIGHT  = 175      -- D-pad Right / Arrow Right
-local STICK_X      = 220      -- right stick X
-local STICK_Y      = 221      -- right stick Y
-local DEADZONE     = 0.35
+-- Opening the menu:
+--   Controller: HOLD R3 (right-stick click). Its default "look behind" is
+--     suppressed; flick the right stick to pick, release R3 to confirm.
+--   Keyboard:   hold Arrow Down, cycle with Arrow Left/Right, release.
+local LOOK_BEHIND     = 26    -- INPUT_LOOK_BEHIND    (R3 on foot) - repurposed
+local VEH_LOOK_BEHIND = 79    -- INPUT_VEH_LOOK_BEHIND (R3 in a vehicle)
+local KEY_HOLD        = 173   -- INPUT_CELLPHONE_DOWN: Arrow Down (keyboard opener)
+local CYCLE_LEFT      = 174   -- Arrow Left  (keyboard fallback selection)
+local CYCLE_RIGHT     = 175   -- Arrow Right
+local STICK_X         = 220   -- right stick X
+local STICK_Y         = 221   -- right stick Y
+local DEADZONE        = 0.35
 
 local providers = {}
 local menuOpen = false
+
+local function isPad()
+    local ok, v = pcall(function() return exports['gamepad-core']:IsUsingGamepad() end)
+    return ok and v == true
+end
+
+-- Is the open gesture still being held? (matches how the menu was opened)
+local function holdActive(byPad)
+    if byPad then
+        return IsDisabledControlPressed(0, LOOK_BEHIND) or IsDisabledControlPressed(0, VEH_LOOK_BEHIND)
+    end
+    return IsControlPressed(0, KEY_HOLD)
+end
 
 --- Other resources call exports['gp-radial']:AddProvider(fn).
 --- fn must return a list of { label = string, event = string, args = any }.
@@ -40,11 +59,13 @@ local function disableMenuControls()
     DisableControlAction(0, 25, true)  -- aim
     DisableControlAction(0, 257, true) -- attack 2
     DisableControlAction(0, 263, true) -- melee
+    DisableControlAction(0, LOOK_BEHIND, true)     -- keep R3 from looking behind
+    DisableControlAction(0, VEH_LOOK_BEHIND, true) -- ...in a vehicle too
     DisableControlAction(0, CYCLE_LEFT, true)
     DisableControlAction(0, CYCLE_RIGHT, true)
 end
 
-local function runMenu()
+local function runMenu(byPad)
     local items = collectItems()
     if #items == 0 then return end
 
@@ -63,7 +84,7 @@ local function runMenu()
         selected = selected,
     })
 
-    while IsControlPressed(0, HOLD_CONTROL) do
+    while holdActive(byPad) do
         disableMenuControls()
 
         local newSelected = selected
@@ -109,9 +130,20 @@ end
 
 CreateThread(function()
     while true do
-        if not menuOpen and IsControlJustPressed(0, HOLD_CONTROL) and gameplayReady() then
-            runMenu()
+        -- Always suppress "look behind" so R3 is free to open the radial
+        DisableControlAction(0, LOOK_BEHIND, true)
+        DisableControlAction(0, VEH_LOOK_BEHIND, true)
+
+        if not menuOpen and gameplayReady() then
+            if isPad() then
+                if IsDisabledControlJustPressed(0, LOOK_BEHIND)
+                    or IsDisabledControlJustPressed(0, VEH_LOOK_BEHIND) then
+                    runMenu(true)
+                end
+            elseif IsControlJustPressed(0, KEY_HOLD) then
+                runMenu(false)
+            end
         end
-        Wait(menuOpen and 100 or 0)
+        Wait(0)
     end
 end)

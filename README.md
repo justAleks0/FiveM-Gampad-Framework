@@ -13,10 +13,11 @@ including for clients that connect without a Cfx license identifier.
 | Resource | What it does |
 |---|---|
 | **gamepad-core** | Sky-camera spawn selector (D-pad to cycle, A to spawn) with automatic **Last Location** persistence, controller/keyboard input detection, per-input-device aim-assist enforcement, vibration on damage |
-| **gp-radial** | Hold-D-pad-Down + flick-right-stick radial menu. Context-aware: resources register *providers* that decide what entries appear each time it opens |
+| **gp-radial** | Hold-**R3** + flick-right-stick radial menu (R3's "look behind" is repurposed). Context-aware: resources register *providers* that decide what entries appear each time it opens |
 | **gp-appearance** | Full character editor navigated with the D-pad (opens automatically on first join), JSON persistence, plus uniform exports so job resources can dress/undress players without losing their saved look |
 | **gp-holster** | Draw/holster animation when selecting weapons from the weapon wheel |
 | **gp-economy** | Cash HUD (top-right), `AddMoney`/`GetBalance` exports, JSON-persisted balances |
+| **gp-phone** | Controller-driven smartphone (press **D-pad Up**): threaded **Messages** between players, **Contacts**, a **Bank** app that transfers cash via gp-economy, a **Me** ID card and switchable wallpapers. Each player gets a `555-XXXX` number; contacts and texts persist as JSON |
 | **gp-admin** | Hold **Select/Share** ~½ s → admin hub → live **Points Editor**: reposition any registered marker/blip/spawn in-game, changes broadcast live and survive restarts |
 
 Full player-facing control reference: [CONTROLS.md](CONTROLS.md).
@@ -34,12 +35,12 @@ Full player-facing control reference: [CONTROLS.md](CONTROLS.md).
 
 1. Copy `resources/[gamepad]` into your server's `resources/` folder
    (keep the `[gamepad]` category folder).
-2. Merge `server.cfg.example` into your `server.cfg` — at minimum the six
+2. Merge `server.cfg.example` into your `server.cfg` — at minimum the seven
    `ensure` lines, `set onesync on`, and your own `sv_licenseKey`.
 3. Put your admin name/identifier in `resources/[gamepad]/gp-admin/config.lua`.
 4. Start the server. Data files (`appearances.json`, `balances.json`,
-   `lastlocations.json`, `point_overrides.json`) are created automatically on
-   first use — a fresh copy needs none of them.
+   `lastlocations.json`, `point_overrides.json`, `phones.json`) are created
+   automatically on first use — a fresh copy needs none of them.
 
 Start order matters only in that `gamepad-core` should come first; the
 `server.cfg.example` ensures them in a known-good order.
@@ -52,7 +53,9 @@ Start order matters only in that `gamepad-core` should come first; the
 - `gp-admin/config.lua` — `AdminConfig.Admins` (player names or full
   identifier strings) and `AdminConfig.Points`, the list of points the in-game
   Points Editor can move.
-- `gp-appearance`, `gp-economy`, `gp-holster`, `gp-radial` work out of the box.
+- `gp-appearance`, `gp-economy`, `gp-holster`, `gp-radial`, `gp-phone` work out
+  of the box. `gp-phone/config.lua` tweaks the open button, number prefix and
+  wallpapers.
 
 ## Building on top of it (API)
 
