@@ -10,6 +10,26 @@ local editing = false
 -- editor opens right after the spawn glide, so this continues that flight.
 local CAM_TRANSITION_MS = 800
 
+-- The plastic surgeon: the one place in the world you can change your look
+-- after character creation. Move COORDS to relocate the shop; the map blip,
+-- ground marker and interaction prompt all follow it automatically.
+-- The plastic surgeon lives inside the hospital. Vanilla GTA hospitals are
+-- empty shells, so this needs a hospital-interior MLO installed (see README).
+-- The default coords sit at the Central LS Medical Center front entrance so the
+-- spot is never a void even before the MLO is in; once you've installed the
+-- MLO, walk to the reception desk and run /surgeonhere - it prints a ready-to-
+-- paste `coords`/`heading` line to pin this exactly inside the interior.
+local SURGEON = {
+    coords = vector3(340.8, -1394.9, 32.5),  -- Central LS Medical Center entrance
+    heading = 240.0,    -- which way the player faces while being edited
+    radius = 1.6,       -- how close you must stand to interact (metres)
+    drawDist = 20.0,    -- how far away the marker starts drawing (metres)
+    -- IPL(s) to force-load for the interior. Most MLOs stream themselves and
+    -- need nothing here; add a name only if your MLO's readme lists an IPL.
+    ipl = {},
+    blip = { sprite = 61, color = 8, scale = 0.9, name = 'Plastic Surgeon' },
+}
+
 -- Sensible starting outfit per model (known-good tee + jeans)
 local BASE_OUTFIT = {
     ['mp_m_freemode_01'] = { top = 0, arms = 0, under = 15, pants = 21, shoes = 34 },
@@ -311,7 +331,10 @@ function openEditor()
     if editing then return end
     local ok, ready = pcall(function() return exports['gamepad-core']:IsGameplayReady() end)
     if not ok or ready ~= true then return end
+    local busyOk, busy = pcall(function() return exports['gamepad-core']:IsMenuOpen() end)
+    if busyOk and busy == true then return end   -- another menu owns the screen
     editing = true
+    pcall(function() exports['gamepad-core']:SetMenuOpen('gp-appearance', true) end)
 
     CreateThread(function()
         local ped = PlayerPedId()
@@ -322,7 +345,13 @@ function openEditor()
         local cam = makeCamera(true)
         local holdStart, lastRepeat = 0, 0
 
-        applyAppearance(app)
+        -- The ped is already wearing `cached` (applied on spawn), so re-applying
+        -- here would visibly flash the default outfit before re-dressing. Only
+        -- apply when starting fresh (no saved look) or the model somehow differs
+        -- from what we're editing.
+        if not cached or GetEntityModel(PlayerPedId()) ~= joaat(app.model) then
+            applyAppearance(app)
+        end
         FreezeEntityPosition(PlayerPedId(), true)
 
         while editing do
@@ -416,6 +445,7 @@ function openEditor()
         end
 
         editing = false
+        pcall(function() exports['gamepad-core']:SetMenuOpen('gp-appearance', false) end)
         DestroyCam(cam, false)
         RenderScriptCams(false, true, CAM_TRANSITION_MS, true, true)
         FreezeEntityPosition(PlayerPedId(), false)
@@ -426,7 +456,30 @@ RegisterNetEvent('gp-appearance:open', function()
     if not IsEntityDead(PlayerPedId()) then openEditor() end
 end)
 
-RegisterCommand('appearance', function() TriggerEvent('gp-appearance:open') end, false)
+-- Hide the surgeon while on police duty (uniform would be overwritten)
+local onDutyFlag = false
+AddEventHandler('gp:dutyChanged', function(state) onDutyFlag = state end)
+
+local function nearSurgeon()
+    return #(GetEntityCoords(PlayerPedId()) - SURGEON.coords) <= SURGEON.radius
+end
+
+-- The editor is no longer available anywhere: you have to walk into the
+-- surgeon's office. /appearance still works, but only once you're standing
+-- there (first-join character creation opens the editor directly, before you
+-- could ever reach the shop).
+RegisterCommand('appearance', function()
+    if onDutyFlag then
+        notify('~o~You can\'t change your look while on duty.')
+        return
+    end
+    if not nearSurgeon() then
+        notify('~b~Visit the Plastic Surgeon~s~ (see the map blip) to change your appearance.')
+        SetNewWaypoint(SURGEON.coords.x, SURGEON.coords.y)
+        return
+    end
+    TriggerEvent('gp-appearance:open')
+end, false)
 
 -- Dev helper for quickly testing top/arms/undershirt combos: /shirt <top> <torso> <under>
 -- applies the combo live and prints it so verified ones can be added above.
@@ -444,15 +497,87 @@ RegisterCommand('shirt', function(_, args)
     print(('[gp-appearance] /shirt combo: { top = %d, torso = %d, under = %d }'):format(top, torso, under))
 end, false)
 
--- Hide the Appearance entry while on police duty (uniform would be overwritten)
-local onDutyFlag = false
-AddEventHandler('gp:dutyChanged', function(state) onDutyFlag = state end)
+-- Pin the surgeon spot: stand where you want it (e.g. at the reception desk
+-- inside your hospital MLO) and run this. It prints a ready-to-paste line for
+-- the SURGEON config at the top of this file, so you never guess coordinates.
+RegisterCommand('surgeonhere', function()
+    local ped = PlayerPedId()
+    local c = GetEntityCoords(ped)
+    local h = GetEntityHeading(ped)
+    local line = ('coords = vector3(%.2f, %.2f, %.2f), heading = %.1f,'):format(c.x, c.y, c.z, h)
+    notify('~b~Surgeon spot copied to console (F8):~s~ ' .. line)
+    print('[gp-appearance] paste into SURGEON config -> ' .. line)
+end, false)
 
--- Radial menu entry
+-- ---------------------------------------------------------------------------
+-- Plastic surgeon location: map blip + ground marker + walk-up prompt
+-- ---------------------------------------------------------------------------
+
+-- Force-load any interior IPLs the MLO needs (most need none)
 CreateThread(function()
-    while GetResourceState('gp-radial') ~= 'started' do Wait(200) end
-    exports['gp-radial']:AddProvider(function()
-        if editing or onDutyFlag then return {} end
-        return { { label = 'Appearance', event = 'gp-appearance:open' } }
-    end)
+    for _, name in ipairs(SURGEON.ipl or {}) do
+        RequestIpl(name)
+    end
+end)
+
+-- Map blip so players can find the shop
+local surgeonBlip
+CreateThread(function()
+    surgeonBlip = AddBlipForCoord(SURGEON.coords.x, SURGEON.coords.y, SURGEON.coords.z)
+    SetBlipSprite(surgeonBlip, SURGEON.blip.sprite)
+    SetBlipColour(surgeonBlip, SURGEON.blip.color)
+    SetBlipScale(surgeonBlip, SURGEON.blip.scale)
+    SetBlipAsShortRange(surgeonBlip, true)
+    BeginTextCommandSetBlipName('STRING')
+    AddTextComponentSubstringPlayerName(SURGEON.blip.name)
+    EndTextCommandSetBlipName(surgeonBlip)
+end)
+
+-- Live relocation from the admin Points Editor (key 'surgeon'). Moving the
+-- point drags the blip, the ground marker and the walk-up prompt with it,
+-- for everyone, instantly - the proximity loop already reads SURGEON.coords.
+RegisterNetEvent('gp-admin:overrides', function(ov)
+    if ov and ov.surgeon then
+        SURGEON.coords = vector3(ov.surgeon.x, ov.surgeon.y, ov.surgeon.z)
+        SURGEON.heading = ov.surgeon.h or SURGEON.heading
+        if surgeonBlip and DoesBlipExist(surgeonBlip) then
+            SetBlipCoords(surgeonBlip, SURGEON.coords.x, SURGEON.coords.y, SURGEON.coords.z)
+        end
+    end
+end)
+
+-- Proximity loop: draw the marker when you're close, and open the editor when
+-- you press the interact button standing on it. Sleeps hard when you're far
+-- away so it costs nothing out in the world.
+CreateThread(function()
+    while true do
+        local wait = 1000
+        local ped = PlayerPedId()
+        local dist = #(GetEntityCoords(ped) - SURGEON.coords)
+
+        if dist <= SURGEON.drawDist and not editing and not IsEntityDead(ped) then
+            wait = 0
+            DrawMarker(1, SURGEON.coords.x, SURGEON.coords.y, SURGEON.coords.z - 0.95,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.4, 1.4, 0.6,
+                88, 176, 240, 140, false, false, 2, false, nil, nil, false)
+
+            if dist <= SURGEON.radius then
+                if onDutyFlag then
+                    BeginTextCommandDisplayHelp('STRING')
+                    AddTextComponentSubstringPlayerName('The surgeon is closed to you while on duty.')
+                    EndTextCommandDisplayHelp(0, false, true, -1)
+                else
+                    BeginTextCommandDisplayHelp('STRING')
+                    AddTextComponentSubstringPlayerName('Press ~INPUT_CONTEXT~ to see the Plastic Surgeon.')
+                    EndTextCommandDisplayHelp(0, false, true, -1)
+                    if IsControlJustPressed(0, 51) then -- INPUT_CONTEXT (E / D-pad right)
+                        SetEntityHeading(ped, SURGEON.heading)
+                        openEditor()
+                    end
+                end
+            end
+        end
+
+        Wait(wait)
+    end
 end)

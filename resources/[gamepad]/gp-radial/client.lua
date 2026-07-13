@@ -70,6 +70,7 @@ local function runMenu(byPad)
     if #items == 0 then return end
 
     menuOpen = true
+    pcall(function() exports['gamepad-core']:SetMenuOpen('gp-radial', true) end)
     local count = #items
     local step = 360.0 / count
     local selected = 1
@@ -115,6 +116,7 @@ local function runMenu(byPad)
 
     SendNUIMessage({ action = 'hide' })
     menuOpen = false
+    pcall(function() exports['gamepad-core']:SetMenuOpen('gp-radial', false) end)
 
     local choice = items[selected]
     if choice and choice.event then
@@ -125,7 +127,10 @@ end
 
 local function gameplayReady()
     local ok, ready = pcall(function() return exports['gamepad-core']:IsGameplayReady() end)
-    return ok and ready == true
+    if not (ok and ready == true) then return false end
+    -- Don't open on top of another menu (admin hub, phone…).
+    local busyOk, busy = pcall(function() return exports['gamepad-core']:IsMenuOpen() end)
+    return not (busyOk and busy == true)
 end
 
 CreateThread(function()

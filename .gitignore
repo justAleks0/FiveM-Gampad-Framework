@@ -4,6 +4,7 @@
 /server/
 FXServer.exe
 run.cmd
+dev-server.ps1
 
 # Server cache & runtime state
 /cache/
@@ -22,6 +23,8 @@ appearances.json
 balances.json
 lastlocations.json
 point_overrides.json
+world_state.json
+admins.json
 phones.json
 # catch any other runtime data files dropped inside a resource
 resources/**/data/

@@ -39,6 +39,18 @@ local lastChoice = 1
 local lastLocation = nil
 local profileReceived = false
 
+-- Shared menu lock. Any full-screen menu (admin hub, phone, radial…) registers
+-- itself here while it's open. Other menus check IsMenuOpen() before opening so
+-- nothing stacks on top of a menu that already owns the screen. This is kept
+-- SEPARATE from IsGameplayReady on purpose: actions fired from inside a menu
+-- (e.g. ordering a cab during a phone call) must still work, so they keep
+-- gating on IsGameplayReady only, not the menu lock.
+local openMenus = {}
+exports('SetMenuOpen', function(key, state)
+    if state then openMenus[key] = true else openMenus[key] = nil end
+end)
+exports('IsMenuOpen', function() return next(openMenus) ~= nil end)
+
 -- Other resources gate their menus/prompts on this so nothing can trigger
 -- while the player is still in the spawn selector (or not yet spawned)
 exports('IsGameplayReady', function()
@@ -266,13 +278,24 @@ CreateThread(function()
     spawnPlayer(chooseSpawn())
     finishSpawnGlide()
 
-    -- Respawn loop: death also goes through the spawn selector
+    -- Respawn loop: death normally goes back through the spawn selector.
+    -- If gp-ems is running it owns the whole death -> ambulance -> hospital ->
+    -- recover flow instead, so we stay out of its way and never auto-respawn.
     while true do
         local ped = PlayerPedId()
         if IsEntityDead(ped) then
-            Wait(Config.RespawnDelay * 1000)
-            spawnPlayer(chooseSpawn())
-            finishSpawnGlide()
+            -- Death force-closes every menu. Drop the shared menu lock so menus
+            -- work again once the player is back up — whether that's the spawn
+            -- selector or the gp-ems hospital recovery. Without this, any menu
+            -- that was open at the moment of death (e.g. the admin hub while
+            -- placing points) leaves its lock stuck and blocks ALL menus.
+            for k in pairs(openMenus) do openMenus[k] = nil end
+
+            if GetResourceState('gp-ems') ~= 'started' then
+                Wait(Config.RespawnDelay * 1000)
+                spawnPlayer(chooseSpawn())
+                finishSpawnGlide()
+            end
         end
         Wait(500)
     end

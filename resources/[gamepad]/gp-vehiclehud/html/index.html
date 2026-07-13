@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- The whole HUD. .visible drives the fade in/out. -->
+    <div id="hud">
+
+        <!-- Top-centre: compass tape + street name -->
+        <div id="nav">
+            <div id="compass">
+                <div id="tape"></div>
+                <div id="needle"></div>
+            </div>
+            <div id="street">
+                <span id="heading-txt">N</span>
+                <span id="street-txt"></span>
+            </div>
+        </div>
+
+        <!-- Bottom-right cluster: gauges -->
+        <div id="cluster">
+            <!-- Fuel ring -->
+            <div class="mini" id="fuel">
+                <svg viewBox="0 0 80 80">
+                    <circle class="track" cx="40" cy="40" r="34"></circle>
+                    <circle class="value" cx="40" cy="40" r="34"></circle>
+                </svg>
+                <div class="mini-icon">
+                    <!-- fuel pump -->
+                    <svg viewBox="0 0 24 24"><path d="M3 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16H3zm2-9h6V5H5v7zm11-4 3 3v7a1.5 1.5 0 0 0 3 0V9l-3-3-1 1 2 2v6a.5.5 0 0 1-1 0v-3l-3-3V8z"/></svg>
+                </div>
+                <div class="mini-val" id="fuel-val">0</div>
+            </div>
+
+            <!-- Speedometer -->
+            <div id="speedo">
+                <svg viewBox="0 0 160 160">
+                    <circle class="track" cx="80" cy="80" r="68"></circle>
+                    <circle class="value" cx="80" cy="80" r="68"></circle>
+                </svg>
+                <div id="speed-num">0</div>
+                <div id="speed-unit">MPH</div>
+                <div id="gear"></div>
+            </div>
+
+            <!-- Engine ring -->
+            <div class="mini" id="engine">
+                <svg viewBox="0 0 80 80">
+                    <circle class="track" cx="40" cy="40" r="34"></circle>
+                    <circle class="value" cx="40" cy="40" r="34"></circle>
+                </svg>
+                <div class="mini-icon">
+                    <!-- engine -->
+                    <svg viewBox="0 0 24 24"><path d="M7 6h4V4h2v2h3l2 2h2v3h1v3h-1v3h-3l-2 2H9v-2H7v2H5v-2H3v-4h2v-2H3V9h2V6h2zm0 2v6h5l2-2h3V9l-1-1h-4V6H9v2H7z"/></svg>
+                </div>
+                <div class="mini-val" id="engine-val">0</div>
+            </div>
+        </div>
+
+        <!-- Seatbelt indicator (bottom, above cluster) -->
+        <div id="belt" class="off">
+            <svg viewBox="0 0 24 24"><path d="M5 3h3l8 14v4h-3l-1.8-3.2L9 21H6v-4L14 5h-3L9 8 7 5H5V3zm2.6 14L12 12l-1-1.7L7.6 17z"/></svg>
+            <span id="belt-txt">BELT</span>
+        </div>
+
+    </div>
+
+    <!-- Refuel prompt / progress (bottom-centre). Lives OUTSIDE #hud so it can
+         show while you're on foot at a pump, when the gauge cluster is faded out. -->
+    <div id="refuel">
+        <div id="refuel-msg"></div>
+        <div id="refuel-bar"><div id="refuel-fill"></div></div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>

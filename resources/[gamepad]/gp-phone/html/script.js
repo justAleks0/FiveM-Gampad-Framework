@@ -29,13 +29,27 @@ function renderHome(s) {
 function renderList(s) {
     screenEl.appendChild(el('div', 'title', s.title));
     const list = el('div', 'list');
+    let lastSection = null;
+    let selectedEl = null;
+
     s.items.forEach((item, i) => {
+        if (item.section && item.section !== lastSection) {
+            list.appendChild(el('div', 'section-head', item.section));
+            lastSection = item.section;
+        }
         const row = el('div', 'row' + (i === s.sel ? ' sel' : '') + (item.unread ? ' unread' : ''));
-        row.appendChild(el('div', 'rlabel', item.label));
-        if (item.sub) row.appendChild(el('div', 'rsub', item.sub));
+        const main = el('div', 'row-main');
+        main.appendChild(el('div', 'rlabel', item.label));
+        if (item.sub) main.appendChild(el('div', 'rsub', item.sub));
+        row.appendChild(main);
+        if (item.active) row.appendChild(el('div', 'check', '✓'));
         list.appendChild(row);
+        if (i === s.sel) selectedEl = row;
     });
+
     screenEl.appendChild(list);
+    // Keep the highlighted row on-screen for long lists
+    if (selectedEl) requestAnimationFrame(() => selectedEl.scrollIntoView({ block: 'nearest' }));
 }
 
 function infoCard(k, v) {
@@ -83,6 +97,38 @@ function renderThread(s) {
     requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
 }
 
+function renderCalling(s) {
+    const wrap = el('div', 'calling');
+    wrap.appendChild(el('div', 'call-avatar', '📞'));
+    wrap.appendChild(el('div', 'call-name', s.name || ''));
+    if (s.number) wrap.appendChild(el('div', 'call-number', s.number));
+    wrap.appendChild(el('div', 'call-status', 'Calling…'));
+    screenEl.appendChild(wrap);
+}
+
+function renderIncall(s) {
+    const wrap = el('div', 'incall');
+
+    const head = el('div', 'incall-head');
+    head.appendChild(el('div', 'incall-name', s.name || ''));
+    if (s.number) head.appendChild(el('div', 'incall-number', s.number));
+    wrap.appendChild(head);
+
+    // What the dispatcher just said
+    const said = el('div', 'incall-line');
+    said.appendChild(el('div', 'bubble in', s.line || '…'));
+    wrap.appendChild(said);
+
+    // Your possible replies (highlighted one is picked with A)
+    const replies = el('div', 'replies' + (s.busy ? ' busy' : ''));
+    (s.choices || []).forEach((reply, i) => {
+        replies.appendChild(el('div', 'reply' + (i === s.sel ? ' sel' : ''), reply));
+    });
+    wrap.appendChild(replies);
+
+    screenEl.appendChild(wrap);
+}
+
 function render(data) {
     const s = data.screen;
     clockEl.textContent = data.clock || '';
@@ -95,6 +141,8 @@ function render(data) {
     else if (s.type === 'list') renderList(s);
     else if (s.type === 'me') renderMe(s);
     else if (s.type === 'thread') renderThread(s);
+    else if (s.type === 'calling') renderCalling(s);
+    else if (s.type === 'incall') renderIncall(s);
 }
 
 window.addEventListener('message', ({ data }) => {

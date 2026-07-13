@@ -20,6 +20,10 @@ local State = {
     thread = { number = nil, name = nil, messages = {} },
     pendingThread = nil,
     meExpanded = false,
+    calling = nil,   -- { name, number } while the "Calling…" (ringing) screen is up
+    callId = 0,      -- invalidates a pending call-connect / conversation if you hang up
+    call = nil,      -- { scriptId, nodeId, sel, id, name, number, busy } during a voiced call
+    ringtone = 1,    -- index into Config.Ringtones
 }
 
 -- Live character headshot, shown on the Me screen. FiveM exposes a registered
@@ -27,8 +31,12 @@ local State = {
 -- scheme, so no screenshot resource or dependency is needed.
 local portrait = { txd = nil, version = 0, handle = nil, busy = false }
 
--- Forward declaration: portrait capture (below) re-renders when a shot is ready.
-local render
+-- Forward declarations (defined further down).
+local render                       -- portrait capture re-renders when a shot is ready
+local startCall                    -- handleAccept starts a call before close() is defined
+local playCallPose, playBrowsePose -- call animation (defined in the anim section)
+local beginConversation            -- startCall enters a voiced conversation after ringing
+local hangUp, removeDispatcher     -- close()/handleBack end a call & clean up its ped
 
 -- ---------------------------------------------------------------------------
 -- Small helpers
@@ -44,10 +52,43 @@ local function beep(sound)
     PlaySoundFrontend(-1, sound, 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
 end
 
-local function canUse()
+-- Ringtone playback. We hold onto the sound id so a single ring can be stopped
+-- (on hang-up, or between rings) rather than left looping.
+local ringSoundId = nil
+
+local function stopRing()
+    if ringSoundId then
+        StopSound(ringSoundId)
+        ReleaseSoundId(ringSoundId)
+        ringSoundId = nil
+    end
+end
+
+local function playRing(rt)
+    if not rt then return end
+    stopRing()
+    ringSoundId = GetSoundId()
+    PlaySoundFrontend(ringSoundId, rt.sound, rt.set, true)
+end
+
+-- Normal gameplay? (spawned, alive, not in the pause menu / spawn selector.)
+-- Deliberately ignores the shared menu lock, so a menu that's already open —
+-- including the phone itself — still counts as "ready". Use this to decide
+-- whether to STAY open.
+local function gameplayReady()
     if IsEntityDead(PlayerPedId()) or IsPauseMenuActive() then return false end
     local ok, ready = pcall(function() return exports['gamepad-core']:IsGameplayReady() end)
     return ok and ready == true
+end
+
+-- Can we OPEN the phone right now? gameplayReady, plus a refusal to open on top
+-- of another full-screen menu (admin hub, radial…). Only use this to decide
+-- whether to open — NEVER inside the open loop, or the phone's own menu lock
+-- would class it as "busy" and slam itself shut the instant it opened.
+local function canUse()
+    if not gameplayReady() then return false end
+    local busyOk, busy = pcall(function() return exports['gamepad-core']:IsMenuOpen() end)
+    return not (busyOk and busy == true)
 end
 
 local function clockString()
@@ -123,7 +164,13 @@ end
 -- ---------------------------------------------------------------------------
 
 local function contactsItems()
-    local items = { { kind = 'add', label = '＋  Add contact' } }
+    local items = {}
+    -- Pinned, callable service contacts first
+    for _, s in ipairs(Config.Services or {}) do
+        items[#items + 1] = { kind = 'service', label = (s.icon and (s.icon .. '  ' .. s.name)) or s.name,
+            sub = s.number .. '   ·   Call', number = s.number, name = s.name, event = s.event, call = s.call }
+    end
+    items[#items + 1] = { kind = 'add', label = '＋  Add contact' }
     for _, c in ipairs(State.data.contacts) do
         items[#items + 1] = { kind = 'contact', label = c.name, sub = c.number, number = c.number }
     end
@@ -147,10 +194,20 @@ end
 local function settingsItems()
     local items = {}
     for i, w in ipairs(Config.Wallpapers) do
-        items[#items + 1] = { kind = 'wallpaper', label = w.name,
-            sub = (i == State.wallpaper) and 'Active' or '', idx = i }
+        items[#items + 1] = { kind = 'wallpaper', section = 'Wallpaper', label = w.name,
+            active = (i == State.wallpaper), idx = i }
+    end
+    for i, r in ipairs(Config.Ringtones or {}) do
+        items[#items + 1] = { kind = 'ringtone', section = 'Ringtone', label = r.name,
+            active = (i == State.ringtone), idx = i }
     end
     return items
+end
+
+-- The dialogue node the active voiced call is currently sitting on (or nil).
+local function callNode()
+    local sc = State.call and Config.CallScripts and Config.CallScripts[State.call.scriptId]
+    return sc and sc.nodes[State.call.nodeId] or nil
 end
 
 -- Returns the list backing the current screen (or nil for non-list screens).
@@ -186,6 +243,20 @@ render = function()
             expanded = State.meExpanded,
             hint = 'A more info   B back',
         }
+    elseif State.screen == 'calling' then
+        screen = { type = 'calling', name = State.calling and State.calling.name or '',
+            number = State.calling and State.calling.number or '', hint = 'B  end call' }
+    elseif State.screen == 'incall' then
+        local n = callNode()
+        local choices = {}
+        if n and n.choices then
+            for _, c in ipairs(n.choices) do choices[#choices + 1] = c.reply end
+        end
+        screen = { type = 'incall',
+            name = State.call and State.call.name or '', number = State.call and State.call.number or '',
+            line = n and n.line or '', choices = choices,
+            sel = State.call and State.call.sel or 0, busy = State.call and State.call.busy or false,
+            hint = 'A speak   B hang up' }
     elseif State.screen == 'thread' then
         screen = { type = 'thread', title = State.thread.name or State.thread.number,
             number = State.thread.number, messages = State.thread.messages, hint = 'A reply   B back' }
@@ -254,8 +325,10 @@ local function handleAccept()
 
     elseif State.screen == 'contacts' then
         if not item then return end
-        beep('SELECT')
-        if item.kind == 'add' then
+        if item.kind == 'service' then
+            startCall(item.name, item.number, { event = item.event, call = item.call })
+        elseif item.kind == 'add' then
+            beep('SELECT')
             local name = keyboard('Contact name', 24)
             if name and name ~= '' then
                 local number = keyboard('Phone number', 16)
@@ -265,6 +338,7 @@ local function handleAccept()
             end
             render()
         elseif item.kind == 'contact' then
+            beep('SELECT')
             requestThread(item.number)
         end
 
@@ -299,11 +373,19 @@ local function handleAccept()
         render()
 
     elseif State.screen == 'settings' then
-        if not item or item.kind ~= 'wallpaper' then return end
-        State.wallpaper = item.idx
-        SetResourceKvp('gp_phone_wallpaper', tostring(item.idx))
-        beep('SELECT')
-        render()
+        if not item then return end
+        if item.kind == 'wallpaper' then
+            State.wallpaper = item.idx
+            SetResourceKvp('gp_phone_wallpaper', tostring(item.idx))
+            beep('SELECT')
+            render()
+        elseif item.kind == 'ringtone' then
+            State.ringtone = item.idx
+            SetResourceKvp('gp_phone_ringtone', tostring(item.idx))
+            playRing(Config.Ringtones[item.idx])   -- preview one ring
+            SetTimeout(1400, stopRing)
+            render()
+        end
     end
 end
 
@@ -311,13 +393,73 @@ local stopPhoneAnim  -- defined below; close() runs the put-away animation
 
 local function close()
     State.open = false
+    pcall(function() exports['gamepad-core']:SetMenuOpen('gp-phone', false) end)
+    State.calling = nil
+    State.call = nil
+    if removeDispatcher then removeDispatcher() end
+    stopRing()
     SendNUIMessage({ action = 'hide' })
     beep('BACK')
     if stopPhoneAnim then stopPhoneAnim() end
 end
 
+-- Placing a call: raise the phone to the ear, let it ring Config.CallRings times,
+-- then connect. On connect, a service with a `call` script drops into a voiced
+-- conversation (beginConversation); otherwise its `event` fires and the phone is
+-- put away. Hanging up (B) while it rings invalidates the pending connect.
+startCall = function(name, number, opts)
+    opts = opts or {}
+    State.callId = State.callId + 1
+    local id = State.callId
+    State.calling = { name = name, number = number }
+    State.screen = 'calling'
+    render()
+    if playCallPose then playCallPose() end   -- phone to the ear
+
+    CreateThread(function()
+        local rt = Config.Ringtones and Config.Ringtones[State.ringtone]
+        local rings = math.max(1, Config.CallRings or 2)
+
+        local function live() return State.open and State.screen == 'calling' and State.callId == id end
+        -- Interruptible wait: bail the instant the call is hung up / phone closes
+        local function hold(ms)
+            local untilT = GetGameTimer() + ms
+            while GetGameTimer() < untilT do
+                if not live() then return false end
+                Wait(50)
+            end
+            return true
+        end
+
+        for i = 1, rings do
+            if not live() then stopRing(); return end
+            playRing(rt)
+            if not hold(rt and rt.ringMs or 1500) then stopRing(); return end
+            stopRing()
+            if i < rings and not hold(rt and rt.gapMs or 500) then return end
+        end
+
+        if live() then
+            local script = opts.call and Config.CallScripts and Config.CallScripts[opts.call]
+            if script then
+                beginConversation(name, number, opts.call, id)   -- picks up the receiver
+            else
+                State.calling = nil
+                if opts.event and opts.event ~= '' then TriggerEvent(opts.event) end
+                close()   -- lowers the phone via the put-away animation
+            end
+        end
+    end)
+end
+
 local function handleBack()
-    if State.screen == 'home' then
+    if State.screen == 'calling' then
+        State.calling = nil
+        State.callId = State.callId + 1   -- cancel the pending connect
+        stopRing()
+        if playBrowsePose then playBrowsePose() end  -- bring it down from the ear
+        go('contacts')
+    elseif State.screen == 'home' then
         close()
     elseif State.screen == 'thread' then
         go('threads')
@@ -372,6 +514,136 @@ local function startPhoneAnim()
         if State.open then
             TaskPlayAnim(ped, a.dict, a.idleClip, 3.0, 3.0, -1, 49, 0, false, false, false)
         end
+    end)
+end
+
+-- Swap the held pose without re-attaching the prop (already in hand). Used to
+-- lift the phone to the ear for a call and to bring it back down afterwards.
+local function playPose(clip)
+    local a = Config.Animation
+    if not a or not a.enabled or not clip then return end
+    local ped = PlayerPedId()
+    if not HasAnimDictLoaded(a.dict) then loadAsset(RequestAnimDict, HasAnimDictLoaded, a.dict) end
+    TaskPlayAnim(ped, a.dict, clip, 3.0, 3.0, -1, 49, 0, false, false, false)
+end
+
+playCallPose   = function() playPose(Config.Animation and Config.Animation.callClip) end
+playBrowsePose = function() playPose(Config.Animation and Config.Animation.idleClip) end
+
+-- ---------------------------------------------------------------------------
+-- Voiced call conversations (branching dialogue on the call screen)
+-- ---------------------------------------------------------------------------
+-- The dispatcher has no custom recording, so we voice their lines with GTA's own
+-- ambient speech played through a hidden ped; the subtitle carries the real
+-- words. Your replies are voiced through your own ped. See Config.CallScripts.
+
+local dispatchPed = nil
+
+-- Play a GTA speech context through a ped (nil-safe). This is the "voice".
+local function speak(ped, ctx)
+    if not ctx or not ped or not DoesEntityExist(ped) then return end
+    PlayPedAmbientSpeechNative(ped, ctx, 'SPEECH_PARAMS_FORCE')
+end
+
+-- Spawn the invisible ped that voices the dispatcher, right where the player is
+-- so the audio is centred on them (like a voice on the phone). Local, not
+-- networked — nobody else needs to see or hear it.
+local function spawnDispatcher()
+    if dispatchPed and DoesEntityExist(dispatchPed) then return end
+    local cv = Config.CallVoice or {}
+    local model = joaat(cv.model or 'a_m_m_business_01')
+    RequestModel(model)
+    local dl = GetGameTimer() + 1500
+    while not HasModelLoaded(model) and GetGameTimer() < dl do Wait(10) end
+    if not HasModelLoaded(model) then return end
+    local c = GetEntityCoords(PlayerPedId())
+    dispatchPed = CreatePed(4, model, c.x, c.y, c.z - 3.0, 0.0, false, false)
+    SetEntityVisible(dispatchPed, false, false)
+    SetEntityCollision(dispatchPed, false, false)
+    FreezeEntityPosition(dispatchPed, true)
+    SetEntityInvincible(dispatchPed, true)
+    SetEntityAlpha(dispatchPed, 0, false)
+    if cv.voice then SetAmbientVoiceName(dispatchPed, cv.voice) end
+    SetModelAsNoLongerNeeded(model)
+end
+
+removeDispatcher = function()
+    if dispatchPed and DoesEntityExist(dispatchPed) then DeleteEntity(dispatchPed) end
+    dispatchPed = nil
+end
+
+local function speakDispatcher()
+    local n = callNode()
+    if n then speak(dispatchPed, n.say) end
+end
+
+-- End the call. putAway = true plays the "pocket the phone" close; false leaves
+-- the phone open and drops you back on the Contacts screen (used when you hang
+-- up mid-call, matching the ringing screen's B behaviour).
+hangUp = function(putAway)
+    removeDispatcher()
+    State.call = nil
+    State.callId = State.callId + 1   -- invalidate any pending node transition
+    if putAway then
+        close()
+    else
+        stopRing()
+        if playBrowsePose then playBrowsePose() end
+        go('contacts')
+    end
+end
+
+-- Connect: raise the dispatcher, show their first line and let them speak.
+beginConversation = function(name, number, scriptId, id)
+    local sc = Config.CallScripts[scriptId]
+    State.calling = nil
+    State.call = { scriptId = scriptId, nodeId = sc.entry or 'start', sel = 0,
+        id = id, name = name, number = number, busy = false }
+    State.screen = 'incall'
+    spawnDispatcher()
+    render()
+    beep('SELECT')
+    speakDispatcher()
+end
+
+-- Move the reply highlight (ignored while a line is mid-delivery).
+local function moveCall(delta)
+    local n = callNode()
+    if not n or not State.call or State.call.busy then return end
+    local count = n.choices and #n.choices or 0
+    if count == 0 then return end
+    State.call.sel = (State.call.sel + delta) % count
+    render()
+    beep('NAV_UP_DOWN')
+end
+
+-- Pick the highlighted reply: voice it, fire any event, then advance to the next
+-- dispatcher line (after a short beat) or hang up if the choice ends the call.
+local function pickChoice()
+    local n = callNode()
+    if not n or not State.call or State.call.busy then return end
+    local ch = n.choices and n.choices[State.call.sel + 1]
+    if not ch then return end
+
+    beep('SELECT')
+    speak(PlayerPedId(), ch.say)                              -- you say your line
+    if ch.event and ch.event ~= '' then TriggerEvent(ch.event) end
+
+    State.call.busy = true
+    local id = State.call.id
+    local nextId = ch.to
+    CreateThread(function()
+        Wait(800)   -- let your reply land before the dispatcher responds / hangs up
+        if not (State.call and State.call.id == id and State.screen == 'incall') then return end
+        if not nextId then
+            hangUp(true)   -- conversation over — pocket the phone
+            return
+        end
+        State.call.nodeId = nextId
+        State.call.sel = 0
+        State.call.busy = false
+        render()
+        speakDispatcher()
     end)
 end
 
@@ -459,6 +731,7 @@ local DISABLE = { 24, 25, 257, 263, 264, 37, 22, 44, 45, 140, 141, 142, 245, 246
 function OpenPhone()
     if State.open or not canUse() then return end
     State.open = true
+    pcall(function() exports['gamepad-core']:SetMenuOpen('gp-phone', true) end)
     State.screen = 'home'
     State.sel = 0
     TriggerServerEvent('gp-phone:sync')
@@ -469,13 +742,21 @@ function OpenPhone()
 
     CreateThread(function()
         while State.open do
-            -- Dying (or being taken into the spawn selector) closes the phone
-            if IsEntityDead(PlayerPedId()) or not canUse() then close(); break end
+            -- Dying (or being taken into the spawn selector) closes the phone.
+            -- Uses gameplayReady, NOT canUse — our own menu lock is set while
+            -- open, so canUse() would be false here and close us instantly.
+            if not gameplayReady() then close(); break end
 
             for _, ctl in ipairs(DISABLE) do DisableControlAction(0, ctl, true) end
             if not Config.AllowMovement then DisableAllControlActions(0) end
 
-            if IsDisabledControlJustPressed(0, NAV_UP) then
+            if State.screen == 'incall' then
+                -- Voiced call: D-pad picks a reply, A speaks it, B hangs up
+                if IsDisabledControlJustPressed(0, NAV_UP) then moveCall(-1)
+                elseif IsDisabledControlJustPressed(0, NAV_DOWN) then moveCall(1)
+                elseif IsDisabledControlJustPressed(0, ACCEPT) then pickChoice()
+                elseif IsDisabledControlJustPressed(0, BACK) then hangUp(false) end
+            elseif IsDisabledControlJustPressed(0, NAV_UP) then
                 move(State.screen == 'home' and -HOME_COLS or -1)
             elseif IsDisabledControlJustPressed(0, NAV_DOWN) then
                 move(State.screen == 'home' and HOME_COLS or 1)
@@ -562,13 +843,13 @@ RegisterNetEvent('gp-economy:balance', function(newBalance)
     if State.open and State.screen == 'me' then render() end
 end)
 
--- Restore the saved wallpaper choice
+-- Restore the saved wallpaper + ringtone choices
 CreateThread(function()
-    local saved = GetResourceKvp('gp_phone_wallpaper')
-    if saved then
-        local idx = tonumber(saved)
-        if idx and Config.Wallpapers[idx] then State.wallpaper = idx end
-    end
+    local wp = tonumber(GetResourceKvp('gp_phone_wallpaper') or '')
+    if wp and Config.Wallpapers[wp] then State.wallpaper = wp end
+
+    local rt = tonumber(GetResourceKvp('gp_phone_ringtone') or '')
+    if rt and Config.Ringtones and Config.Ringtones[rt] then State.ringtone = rt end
 end)
 
 -- The look changed (respawned, or re-dressed) — grab a fresh portrait next time
@@ -580,6 +861,7 @@ AddEventHandler('onResourceStop', function(res)
     if res ~= GetCurrentResourceName() then return end
     if portrait.handle then UnregisterPedheadshot(portrait.handle) end
     if phoneProp then DeleteEntity(phoneProp) end
+    removeDispatcher()
     for _, d in ipairs(droppedProps) do
         if DoesEntityExist(d.obj) then DeleteEntity(d.obj) end
     end

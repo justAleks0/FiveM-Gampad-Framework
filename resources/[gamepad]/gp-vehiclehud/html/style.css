@@ -1,0 +1,217 @@
+/* gp-vehiclehud — self-contained in-car HUD. No external assets. */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+    --accent: #46c6ff;      /* speedo / neutral */
+    --good:   #5ad17a;      /* healthy */
+    --warn:   #ffcf4d;      /* caution */
+    --bad:    #ff5a52;      /* danger */
+    --ink:    #eaf4fb;
+    --dim:    rgba(234, 244, 251, 0.55);
+    --panel:  rgba(10, 16, 24, 0.42);
+    --stroke: rgba(255, 255, 255, 0.10);
+}
+
+html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    user-select: none;
+}
+
+/* ---- whole-HUD fade ------------------------------------------------- */
+#hud {
+    position: absolute; inset: 0;
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity .45s ease, transform .45s ease;
+    pointer-events: none;
+}
+#hud.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* ---- compass + street (top centre) ---------------------------------- */
+#nav {
+    position: absolute; top: 26px; left: 50%;
+    transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center;
+    gap: 6px;
+}
+#compass {
+    position: relative;
+    width: 260px; height: 26px;
+    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+#tape {
+    position: absolute; top: 0; left: 0; height: 100%;
+    display: flex; align-items: center;
+    white-space: nowrap;
+    will-change: transform;
+}
+#tape .card {
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ink);
+    font-weight: 700; font-size: 13px; letter-spacing: 1px;
+    text-align: center;
+}
+#tape .tick {
+    display: inline-block;
+    color: var(--dim);
+    font-size: 9px;
+    text-align: center;
+}
+#needle {
+    position: absolute; top: 0; left: 50%;
+    width: 2px; height: 100%;
+    background: var(--accent);
+    transform: translateX(-50%);
+    box-shadow: 0 0 6px var(--accent);
+}
+#street {
+    display: flex; align-items: baseline; gap: 8px;
+    max-width: 340px;
+    padding: 3px 12px;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+#heading-txt { color: var(--accent); font-weight: 800; font-size: 13px; }
+#street-txt {
+    color: var(--ink); font-size: 12.5px; font-weight: 600;
+    letter-spacing: .3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---- bottom-right gauge cluster ------------------------------------- */
+#cluster {
+    position: absolute; right: 34px; bottom: 34px;
+    display: flex; align-items: center; gap: 14px;
+}
+
+/* shared ring anatomy */
+svg { transform: rotate(-90deg); overflow: visible; }
+.track { fill: none; stroke: rgba(255,255,255,.10); }
+.value {
+    fill: none; stroke-linecap: round;
+    transition: stroke-dashoffset .18s linear, stroke .3s ease;
+}
+
+/* speedometer */
+#speedo {
+    position: relative; width: 160px; height: 160px;
+    filter: drop-shadow(0 6px 16px rgba(0,0,0,.45));
+}
+#speedo .track { stroke-width: 9; }
+#speedo .value { stroke: var(--accent); stroke-width: 9;
+    stroke-dasharray: 427.26; stroke-dashoffset: 427.26; }
+#speed-num {
+    position: absolute; top: 52%; left: 50%;
+    transform: translate(-50%, -50%);
+    color: var(--ink); font-weight: 800; font-size: 46px;
+    line-height: 1; letter-spacing: -1px;
+    text-shadow: 0 2px 8px rgba(0,0,0,.5);
+    font-variant-numeric: tabular-nums;
+}
+#speed-unit {
+    position: absolute; top: 68%; left: 50%;
+    transform: translateX(-50%);
+    color: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: 2px;
+}
+#gear {
+    position: absolute; top: 30%; left: 50%;
+    transform: translateX(-50%);
+    color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 1px;
+    opacity: .85;
+}
+
+/* mini rings (fuel / engine) */
+.mini {
+    position: relative; width: 80px; height: 80px;
+    filter: drop-shadow(0 4px 12px rgba(0,0,0,.4));
+}
+.mini .track { stroke-width: 7; }
+.mini .value {
+    stroke-width: 7;
+    stroke-dasharray: 213.63; stroke-dashoffset: 213.63;
+    stroke: var(--good);
+}
+.mini-icon {
+    position: absolute; top: 26%; left: 50%;
+    transform: translateX(-50%);
+    width: 20px; height: 20px;
+    opacity: .8;
+}
+.mini-icon svg { transform: none; width: 100%; height: 100%; }
+.mini-icon svg path { fill: var(--ink); }
+.mini-val {
+    position: absolute; top: 54%; left: 50%;
+    transform: translateX(-50%);
+    color: var(--ink); font-size: 17px; font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+/* colour states pushed from JS via data-state */
+.mini[data-state="warn"] .value { stroke: var(--warn); }
+.mini[data-state="bad"]  .value { stroke: var(--bad); }
+
+/* ---- seatbelt ------------------------------------------------------- */
+#belt {
+    position: absolute; right: 34px; bottom: 210px;
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+}
+#belt svg { transform: none; width: 18px; height: 18px; }
+#belt #belt-txt { font-size: 11px; font-weight: 800; letter-spacing: 1px; }
+#belt.on  svg path { fill: var(--good); }
+#belt.on  #belt-txt { color: var(--good); }
+#belt.off svg path { fill: var(--bad); }
+#belt.off #belt-txt { color: var(--bad); }
+#belt.off { animation: beltpulse 1s ease-in-out infinite; }
+@keyframes beltpulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,90,82,.0); }
+    50%      { box-shadow: 0 0 0 3px rgba(255,90,82,.35); }
+}
+
+/* ---- refuel prompt / progress --------------------------------------- */
+#refuel {
+    position: absolute; left: 50%; bottom: 90px;
+    transform: translateX(-50%);
+    display: none;
+    flex-direction: column; align-items: center; gap: 7px;
+    text-align: center;
+}
+#refuel.show { display: flex; }
+#refuel-msg {
+    color: var(--ink); font-size: 13px; font-weight: 600;
+    padding: 5px 14px;
+    background: var(--panel);
+    border: 1px solid var(--stroke);
+    border-radius: 6px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+#refuel-msg b { color: var(--accent); }
+#refuel-bar {
+    width: 220px; height: 6px;
+    background: rgba(255,255,255,.12);
+    border-radius: 3px; overflow: hidden;
+    display: none;
+}
+#refuel.pumping #refuel-bar { display: block; }
+#refuel-fill {
+    height: 100%; width: 0%;
+    background: var(--good);
+    transition: width .12s linear;
+}
